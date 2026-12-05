@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\AccountEmail;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -25,7 +27,17 @@ class AuthController extends Controller
 
         $remember = $request->boolean('remember');
 
-        if (! Auth::attempt($credentials, $remember)) {
+        // Fail closed if legacy data contains multiple case-equivalent identities.
+        // Keep Laravel's password verification, rehashing and remember-token flow.
+        $matches = AccountEmail::matching($credentials['email'])->limit(2)->pluck('id');
+        $login = [
+            'password' => $credentials['password'],
+            static fn (Builder $query) => $query
+                ->whereKey($matches->count() === 1 ? $matches->first() : -1)
+                ->whereRaw('LOWER(email) = LOWER(?)', [$credentials['email']]),
+        ];
+
+        if (! Auth::attempt($login, $remember)) {
             return back()
                 ->withErrors(['email' => 'Email atau password tidak valid.'])
                 ->onlyInput('email');

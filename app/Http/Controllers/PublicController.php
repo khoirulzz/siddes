@@ -9,29 +9,22 @@ use App\Models\News;
 use App\Models\PopulationRecord;
 use App\Models\VillageStaff;
 use App\Models\VillageActivity;
+use App\Support\DatabaseExpressions;
 use App\Support\PopulationStatHelper;
 use App\Support\PublicMedia;
+use App\Support\TextSearch;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class PublicController extends Controller
 {
     public function home()
     {
-        $populationSummary = PopulationRecord::query()->active()
-            ->selectRaw('hamlet, COUNT(*) as total')
-            ->groupBy('hamlet')
-            ->orderBy('hamlet')
-            ->get();
+        $populationSummary = TextSearch::counts(PopulationRecord::query()->active(), 'hamlet');
 
-        $activityCategorySummary = VillageActivity::query()
-            ->selectRaw('category, COUNT(*) as total')
-            ->groupBy('category')
-            ->orderBy('category')
-            ->pluck('total', 'category');
+        $activityCategorySummary = TextSearch::counts(VillageActivity::query(), 'category')->pluck('total', 'category');
 
-        $activityYear = $this->activityYearExpression();
+        $activityYear = DatabaseExpressions::activityYear();
         $activityBudgetSummary = VillageActivity::query()
             ->selectRaw("{$activityYear} as year, COALESCE(SUM(budget), 0) as total_budget")
             ->whereNotNull('activity_date')
@@ -41,8 +34,8 @@ class PublicController extends Controller
 
         return view('public.home', [
             'news' => News::published()->latest('published_at')->take(4)->get(),
-            'announcements' => Announcement::active()->latest()->take(2)->get(),
-            'galleries' => Gallery::latest()->take(5)->get(),
+            'announcements' => Announcement::active()->latestNullable()->take(2)->get(),
+            'galleries' => Gallery::latestNullable()->take(5)->get(),
             'populationChart' => [
                 'labels' => $populationSummary->pluck('hamlet'),
                 'data' => $populationSummary->pluck('total'),
@@ -108,25 +101,26 @@ class PublicController extends Controller
 
     public function population()
     {
-        $summaryByHamlet = PopulationRecord::query()->active()
-            ->selectRaw("COALESCE(dusun, hamlet) as hamlet_name, COUNT(*) as total, SUM(CASE WHEN COALESCE(jenis_kelamin, gender) = 'Laki-laki' THEN 1 ELSE 0 END) as male_total, SUM(CASE WHEN COALESCE(jenis_kelamin, gender) = 'Perempuan' THEN 1 ELSE 0 END) as female_total")
-            ->groupByRaw('COALESCE(dusun, hamlet)')
-            ->orderByRaw('COALESCE(dusun, hamlet)')
-            ->get();
-
-        $genderSummary = PopulationRecord::query()->active()
-            ->selectRaw('COALESCE(jenis_kelamin, gender) as gender_name, COUNT(*) as total')
-            ->groupByRaw('COALESCE(jenis_kelamin, gender)')
+        $population = PopulationRecord::query()->active();
+        $gender = TextSearch::genderExpression($population->getConnection());
+        $summaryByHamlet = TextSearch::aggregate($population, 'COALESCE(dusun, hamlet)', 'hamlet_name', [
+            'total' => 'COUNT(*)',
+            'male_total' => "SUM(CASE WHEN {$gender} = 'Laki-laki' THEN 1 ELSE 0 END)",
+            'female_total' => "SUM(CASE WHEN {$gender} = 'Perempuan' THEN 1 ELSE 0 END)",
+        ]);
+        $genderSummary = TextSearch::aggregate($population, $gender, 'gender_name', ['total' => 'COUNT(*)'])
             ->pluck('total', 'gender_name');
 
         $ageSummaryResult = PopulationRecord::query()->active()
             ->selectRaw(PopulationStatHelper::buildAgeSqlCases())
             ->first();
 
-        $educationRawResult = PopulationRecord::query()->active()
-            ->selectRaw("COALESCE(NULLIF(pendidikan_update, ''), pendidikan) as pendidikan, COUNT(*) as total")
-            ->groupByRaw("COALESCE(NULLIF(pendidikan_update, ''), pendidikan)")
-            ->get();
+        $educationRawResult = TextSearch::aggregate(
+            $population,
+            "COALESCE(NULLIF(RTRIM(pendidikan_update), ''), pendidikan)",
+            'pendidikan',
+            ['total' => 'COUNT(*)'],
+        );
 
         return view('public.information.population', [
             'totalResidents' => (int) $summaryByHamlet->sum('total'),
@@ -146,17 +140,8 @@ class PublicController extends Controller
             ->selectRaw('COUNT(*) as total_records, COALESCE(SUM(area_m2), 0) as total_area')
             ->first();
 
-        $categorySummary = LandRecord::query()
-            ->selectRaw('category, COUNT(*) as total')
-            ->groupBy('category')
-            ->orderByDesc('total')
-            ->get();
-
-        $statusSummary = LandRecord::query()
-            ->selectRaw('status, COUNT(*) as total')
-            ->groupBy('status')
-            ->orderByDesc('total')
-            ->get();
+        $categorySummary = TextSearch::counts(LandRecord::query(), 'category', true);
+        $statusSummary = TextSearch::counts(LandRecord::query(), 'status', true);
 
         return view('public.information.land', [
             'totalRecords' => (int) ($summary?->total_records ?? 0),
@@ -183,19 +168,10 @@ class PublicController extends Controller
             )
             ->first();
 
-        $categorySummary = VillageActivity::query()
-            ->selectRaw('category, COUNT(*) as total')
-            ->groupBy('category')
-            ->orderByDesc('total')
-            ->get();
+        $categorySummary = TextSearch::counts(VillageActivity::query(), 'category', true);
+        $statusSummary = TextSearch::counts(VillageActivity::query(), 'status', true);
 
-        $statusSummary = VillageActivity::query()
-            ->selectRaw('status, COUNT(*) as total')
-            ->groupBy('status')
-            ->orderByDesc('total')
-            ->get();
-
-        $activityYear = $this->activityYearExpression();
+        $activityYear = DatabaseExpressions::activityYear();
         $budgetYearSummary = VillageActivity::query()
             ->selectRaw("{$activityYear} as year, COALESCE(SUM(budget), 0) as total_budget")
             ->whereNotNull('activity_date')
@@ -250,7 +226,7 @@ class PublicController extends Controller
     public function galleryIndex()
     {
         return view('public.gallery.index', [
-            'galleries' => Gallery::latest()
+            'galleries' => Gallery::latestNullable()
                 ->paginate(12)
                 ->withQueryString(),
         ]);
@@ -260,7 +236,7 @@ class PublicController extends Controller
     {
         return view('public.announcements.index', [
             'announcements' => Announcement::active()
-                ->latest()
+                ->latestNullable()
                 ->paginate(10)
                 ->withQueryString(),
         ]);
@@ -286,15 +262,6 @@ class PublicController extends Controller
     public function downloadApp()
     {
         return view('public.download-app');
-    }
-
-    private function activityYearExpression(): string
-    {
-        return match (DB::connection()->getDriverName()) {
-            'sqlite' => "CAST(strftime('%Y', activity_date) AS INTEGER)",
-            'pgsql' => 'EXTRACT(YEAR FROM activity_date)',
-            default => 'YEAR(activity_date)',
-        };
     }
 
 }

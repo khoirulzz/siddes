@@ -2,7 +2,6 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -99,13 +98,14 @@ return new class extends Migration
             return;
         }
 
-        if (! $this->indexExists($table, $indexName)) {
-            return;
+        foreach (Schema::getIndexes($table) as $index) {
+            // An equivalent unique/primary index may have prevented creation.
+            // Rollback must preserve that pre-existing constraint.
+            if ($index['name'] === $indexName && ! $index['unique'] && ! $index['primary']
+                && in_array($index['type'], [null, 'btree'], true)) {
+                Schema::table($table, fn (Blueprint $blueprint) => $blueprint->dropIndex($indexName));
+            }
         }
-
-        Schema::table($table, function (Blueprint $blueprint) use ($indexName): void {
-            $blueprint->dropIndex($indexName);
-        });
     }
 
     /**
@@ -117,47 +117,18 @@ return new class extends Migration
             return false;
         }
 
-        $driver = Schema::getConnection()->getDriverName();
-        if ($driver !== 'mysql') {
-            return false;
-        }
-
-        $rows = DB::select('SHOW INDEX FROM `' . $table . '`');
-        if ($rows === []) {
-            return false;
-        }
-
-        $grouped = [];
-        foreach ($rows as $row) {
-            $keyName = (string) ($row->Key_name ?? '');
-            if ($keyName === '') {
-                continue;
+        $found = false;
+        foreach (Schema::getIndexes($table) as $index) {
+            $equivalent = $index['columns'] === array_values($columns)
+                && in_array($index['type'], [null, 'btree'], true);
+            if ($index['name'] === $indexName && ! $equivalent) {
+                throw new RuntimeException("Unexpected index definition: {$table}.{$indexName}");
             }
-
-            if ($keyName === $indexName) {
-                return true;
-            }
-
-            if ($keyName === 'PRIMARY') {
-                continue;
-            }
-
-            $sequence = max(((int) ($row->Seq_in_index ?? 1)) - 1, 0);
-            $grouped[$keyName][$sequence] = (string) ($row->Column_name ?? '');
-        }
-
-        if ($columns === []) {
-            return false;
-        }
-
-        $target = array_values($columns);
-        foreach ($grouped as $indexedColumns) {
-            ksort($indexedColumns);
-            if (array_values($indexedColumns) === $target) {
-                return true;
+            if ($equivalent) {
+                $found = true;
             }
         }
 
-        return false;
+        return $found;
     }
 };

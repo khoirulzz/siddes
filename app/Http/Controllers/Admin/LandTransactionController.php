@@ -221,22 +221,22 @@ class LandTransactionController extends Controller
                 $keyword = $filters['q'];
 
                 $query->where(function (Builder $builder) use ($keyword): void {
-                    $builder->where('original_name', 'like', '%' . $keyword . '%')
-                        ->orWhere('file_path', 'like', '%' . $keyword . '%')
+                    $builder->whereTextLike('original_name', '%' . $keyword . '%')
+                        ->orWhereTextLike('file_path', '%' . $keyword . '%')
                         ->orWhereHas('transaction', function (Builder $transactionQuery) use ($keyword): void {
-                            $transactionQuery->where('transaction_number', 'like', '%' . $keyword . '%')
-                                ->orWhere('party_a_name', 'like', '%' . $keyword . '%')
-                                ->orWhere('party_a_identifier', 'like', '%' . $keyword . '%')
-                                ->orWhere('party_a_address', 'like', '%' . $keyword . '%')
-                                ->orWhere('party_b_name', 'like', '%' . $keyword . '%')
-                                ->orWhere('party_b_identifier', 'like', '%' . $keyword . '%')
-                                ->orWhere('party_b_address', 'like', '%' . $keyword . '%')
-                                ->orWhere('party_a_page', 'like', '%' . $keyword . '%')
-                                ->orWhere('party_b_page', 'like', '%' . $keyword . '%');
+                            $transactionQuery->whereTextLike('transaction_number', '%' . $keyword . '%')
+                                ->orWhereTextLike('party_a_name', '%' . $keyword . '%')
+                                ->orWhereTextLike('party_a_identifier', '%' . $keyword . '%')
+                                ->orWhereTextLike('party_a_address', '%' . $keyword . '%')
+                                ->orWhereTextLike('party_b_name', '%' . $keyword . '%')
+                                ->orWhereTextLike('party_b_identifier', '%' . $keyword . '%')
+                                ->orWhereTextLike('party_b_address', '%' . $keyword . '%')
+                                ->orWhereTextLike('party_a_page', '%' . $keyword . '%')
+                                ->orWhereTextLike('party_b_page', '%' . $keyword . '%');
                         });
                 });
             })
-            ->orderByDesc('created_at')
+            ->orderByNullable('created_at', 'desc')
             ->paginate(25)
             ->withQueryString();
 
@@ -313,20 +313,20 @@ class LandTransactionController extends Controller
             ->when($filters['q'] !== '', function (Builder $query) use ($filters): void {
                 $keyword = $filters['q'];
                 $query->where(function (Builder $builder) use ($keyword): void {
-                    $builder->where('transaction_number', 'like', '%' . $keyword . '%')
-                        ->orWhere('party_a_name', 'like', '%' . $keyword . '%')
-                        ->orWhere('party_a_identifier', 'like', '%' . $keyword . '%')
-                        ->orWhere('party_a_address', 'like', '%' . $keyword . '%')
-                        ->orWhere('party_b_name', 'like', '%' . $keyword . '%')
-                        ->orWhere('party_b_identifier', 'like', '%' . $keyword . '%')
-                        ->orWhere('party_b_address', 'like', '%' . $keyword . '%')
-                        ->orWhere('party_a_page', 'like', '%' . $keyword . '%')
-                        ->orWhere('party_b_page', 'like', '%' . $keyword . '%')
-                        ->orWhere('document_number', 'like', '%' . $keyword . '%')
-                        ->orWhere('land_object', 'like', '%' . $keyword . '%');
+                    $builder->whereTextLike('transaction_number', '%' . $keyword . '%')
+                        ->orWhereTextLike('party_a_name', '%' . $keyword . '%')
+                        ->orWhereTextLike('party_a_identifier', '%' . $keyword . '%')
+                        ->orWhereTextLike('party_a_address', '%' . $keyword . '%')
+                        ->orWhereTextLike('party_b_name', '%' . $keyword . '%')
+                        ->orWhereTextLike('party_b_identifier', '%' . $keyword . '%')
+                        ->orWhereTextLike('party_b_address', '%' . $keyword . '%')
+                        ->orWhereTextLike('party_a_page', '%' . $keyword . '%')
+                        ->orWhereTextLike('party_b_page', '%' . $keyword . '%')
+                        ->orWhereTextLike('document_number', '%' . $keyword . '%')
+                        ->orWhereTextLike('land_object', '%' . $keyword . '%');
                 });
             })
-            ->when($filters['type'] !== '', fn (Builder $query) => $query->where('transaction_type', $filters['type']))
+            ->when($filters['type'] !== '', fn (Builder $query) => $query->whereTextEquals('transaction_type', $filters['type']))
             ->when($filters['from'] !== '', fn (Builder $query) => $query->whereDate('transaction_date', '>=', $filters['from']))
             ->when($filters['to'] !== '', fn (Builder $query) => $query->whereDate('transaction_date', '<=', $filters['to']));
     }
@@ -340,10 +340,10 @@ class LandTransactionController extends Controller
             ->when($filters['name'] !== '', function (Builder $query) use ($filters): void {
                 $name = $filters['name'];
                 $query->where(function (Builder $builder) use ($name): void {
-                    $builder->where('party_a_name', 'like', '%' . $name . '%')
-                        ->orWhere('party_a_identifier', 'like', '%' . $name . '%')
-                        ->orWhere('party_b_name', 'like', '%' . $name . '%')
-                        ->orWhere('party_b_identifier', 'like', '%' . $name . '%');
+                    $builder->whereTextLike('party_a_name', '%' . $name . '%')
+                        ->orWhereTextLike('party_a_identifier', '%' . $name . '%')
+                        ->orWhereTextLike('party_b_name', '%' . $name . '%')
+                        ->orWhereTextLike('party_b_identifier', '%' . $name . '%');
                 });
             })
             ->when($filters['page'] !== '', function (Builder $query) use ($filters): void {

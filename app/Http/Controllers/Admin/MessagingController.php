@@ -31,7 +31,7 @@ class MessagingController extends Controller
 
     public function overview()
     {
-        return $this->render('overview', fn () => ['data' => $this->messaging->request('GET', 'dashboard'), 'pending' => MessagingSubmission::where('actor_id', auth()->id())->whereIn('status', ['PENDING', 'UNCERTAIN'])->latest()->limit(5)->get()]);
+        return $this->render('overview', fn () => ['data' => $this->messaging->request('GET', 'dashboard'), 'pending' => MessagingSubmission::where('actor_id', auth()->id())->whereIn('status', ['PENDING', 'UNCERTAIN'])->latestNullable()->limit(5)->get()]);
     }
 
     public function contacts(Request $request)
@@ -141,6 +141,7 @@ class MessagingController extends Controller
         $ledger = MessagingSubmission::where('request_uuid', $key)->where('actor_id', auth()->id())->firstOrFail();
         try {
             $campaign = $this->messaging->request('GET', 'campaigns/by-request/'.$key);
+            if (! Str::isUuid($campaign['id'] ?? '')) throw new MessagingException('Respons status draft belum dapat dipastikan.', 503, true);
             $ledger->update(['campaign_id' => $campaign['id'], 'status' => 'CONFIRMED']);
             return redirect()->route('dashboard.messaging.campaigns.show', $campaign['id']);
         } catch (MessagingException $error) {

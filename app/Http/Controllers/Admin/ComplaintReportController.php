@@ -25,7 +25,7 @@ class ComplaintReportController extends Controller
     public function index()
     {
         $items = ComplaintReport::query()
-            ->orderByDesc('submitted_at')
+            ->orderByNullable('submitted_at', 'desc')
             ->orderByDesc('id')
             ->paginate(20);
 

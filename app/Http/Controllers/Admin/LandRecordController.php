@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\LandRecord;
 use App\Models\PopulationRecord;
 use App\Services\ImageUploadService;
+use App\Support\TextSearch;
 use Illuminate\Http\Request;
 
 class LandRecordController extends Controller
@@ -26,19 +27,18 @@ class LandRecordController extends Controller
         $baseQuery = LandRecord::query()
             ->when($keyword !== '', function ($query) use ($keyword): void {
                 $query->where(function ($builder) use ($keyword): void {
-                    $builder->where('land_code', 'like', '%' . $keyword . '%')
-                        ->orWhere('location', 'like', '%' . $keyword . '%')
-                        ->orWhere('owner_name', 'like', '%' . $keyword . '%')
-                        ->orWhere('certificate_number', 'like', '%' . $keyword . '%')
-                        ->orWhere('tax_object_number', 'like', '%' . $keyword . '%');
+                    $builder->whereTextLike('land_code', '%' . $keyword . '%')
+                        ->orWhereTextLike('location', '%' . $keyword . '%')
+                        ->orWhereTextLike('owner_name', '%' . $keyword . '%')
+                        ->orWhereTextLike('certificate_number', '%' . $keyword . '%')
+                        ->orWhereTextLike('tax_object_number', '%' . $keyword . '%');
                 });
             })
-            ->when($hamlet !== '', fn ($query) => $query->where('hamlet', $hamlet))
-            ->when($status !== '', fn ($query) => $query->where('status', $status));
+            ->when($hamlet !== '', fn ($query) => $query->whereTextEquals('hamlet', $hamlet))
+            ->when($status !== '', fn ($query) => $query->whereTextEquals('status', $status));
 
-        $items = (clone $baseQuery)
-            ->orderBy('hamlet')
-            ->orderBy('location')
+        $items = TextSearch::order(TextSearch::order(clone $baseQuery, 'hamlet'), 'location')
+            ->orderBy('id')
             ->paginate(25)
             ->withQueryString();
 
@@ -46,33 +46,10 @@ class LandRecordController extends Controller
             ->selectRaw('COUNT(*) as total_items, COALESCE(SUM(area_m2), 0) as total_area')
             ->first();
 
-        $categorySummary = (clone $baseQuery)
-            ->selectRaw('category, COUNT(*) as total')
-            ->groupBy('category')
-            ->orderByDesc('total')
-            ->get();
-
-        $statusSummary = (clone $baseQuery)
-            ->selectRaw('status, COUNT(*) as total')
-            ->groupBy('status')
-            ->orderByDesc('total')
-            ->get();
-
-        $hamletOptions = LandRecord::query()
-            ->whereNotNull('hamlet')
-            ->where('hamlet', '!=', '')
-            ->select('hamlet')
-            ->distinct()
-            ->orderBy('hamlet')
-            ->pluck('hamlet');
-
-        $statusOptions = LandRecord::query()
-            ->whereNotNull('status')
-            ->where('status', '!=', '')
-            ->select('status')
-            ->distinct()
-            ->orderBy('status')
-            ->pluck('status');
+        $categorySummary = TextSearch::counts($baseQuery, 'category', true);
+        $statusSummary = TextSearch::counts($baseQuery, 'status', true);
+        $hamletOptions = TextSearch::values(LandRecord::query(), 'hamlet');
+        $statusOptions = TextSearch::values(LandRecord::query(), 'status');
 
         return view('dashboard.land.index', [
             'items' => $items,

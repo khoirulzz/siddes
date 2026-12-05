@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\VisitorStatisticsService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -57,6 +58,65 @@ class VisitorStatisticsTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/\A[a-f0-9]{64}\z/', $cookie->getValue());
         $this->get('/berita')->assertOk();
         $this->assertDatabaseCount('website_visitor_days', 1);
+    }
+
+    public function test_duplicate_recovery_keeps_the_outer_transaction_usable(): void
+    {
+        $statistics = app(VisitorStatisticsService::class);
+        $level = DB::transactionLevel();
+        foreach (['a', 'a', 'b', 'a', 'b'] as $visitor) {
+            $statistics->record('2026-10-01', hash('sha256', $visitor));
+        }
+
+        $this->assertSame($level, DB::transactionLevel());
+        $this->assertDatabaseCount('website_visitor_days', 2);
+        $this->assertDatabaseHas('website_daily_stats', ['visit_date' => '2026-10-01', 'visitors' => 2]);
+        DB::table('website_daily_stats')->insert(['visit_date' => '2026-09-30', 'visitors' => 7]);
+        $this->assertSame(9, $statistics->summary()['total']);
+    }
+
+    public function test_failed_increment_rolls_back_identity_and_allows_a_retry(): void
+    {
+        $rejectUpdate = true;
+        DB::connection()->beforeExecuting(static function (string $query) use (&$rejectUpdate): void {
+            if ($rejectUpdate && str_starts_with(strtolower($query), 'insert ')
+                && str_contains($query, 'website_daily_stats')) {
+                throw new \RuntimeException('Synthetic aggregate write failure');
+            }
+        });
+        $statistics = app(VisitorStatisticsService::class);
+        $hash = hash('sha256', 'synthetic-retry');
+        $level = DB::transactionLevel();
+        $failed = false;
+        try {
+            $statistics->record('2026-10-01', $hash);
+        } catch (\RuntimeException $exception) {
+            $failed = true;
+            $this->assertSame('Synthetic aggregate write failure', $exception->getMessage());
+        } finally {
+            $rejectUpdate = false;
+        }
+        $this->assertTrue($failed);
+        $this->assertSame($level, DB::transactionLevel());
+        $this->assertDatabaseCount('website_visitor_days', 0);
+        $this->assertDatabaseCount('website_daily_stats', 0);
+        $statistics->record('2026-10-01', $hash);
+        $this->assertDatabaseCount('website_visitor_days', 1);
+        $this->assertDatabaseHas('website_daily_stats', ['visit_date' => '2026-10-01', 'visitors' => 1]);
+    }
+
+    public function test_cache_failure_falls_back_to_the_database(): void
+    {
+        DB::table('website_daily_stats')->insert(['visit_date' => '2026-10-01', 'visitors' => 12]);
+        Cache::shouldReceive('remember')->once()->andThrow(new \RuntimeException('Synthetic cache failure'));
+        Cache::shouldReceive('add')->once()->andReturn(false);
+        $level = DB::transactionLevel();
+        $summary = app(VisitorStatisticsService::class)->summary();
+
+        $this->assertTrue($summary['available']);
+        $this->assertSame(12, $summary['today']);
+        $this->assertSame(12, $summary['total']);
+        $this->assertSame($level, DB::transactionLevel());
     }
 
     public function test_daily_boundary_and_summary_use_wib_across_months(): void
@@ -127,6 +187,14 @@ class VisitorStatisticsTest extends TestCase
     public function test_missing_tables_do_not_break_public_pages_or_display_fake_zero(): void
     {
         Schema::drop('website_daily_stats');
+        if (DB::getDriverName() === 'mysql') {
+            // MySQL DDL commits the RefreshDatabase transaction. Start a real
+            // transaction again before testing the application's savepoints,
+            // and rebuild the committed-away table for the next test.
+            DB::rollBack();
+            DB::beginTransaction();
+            RefreshDatabaseState::$migrated = false;
+        }
         $this->get('/')->assertOk()->assertSee('Statistik sementara tidak tersedia.');
         $this->assertDatabaseCount('website_visitor_days', 0);
     }

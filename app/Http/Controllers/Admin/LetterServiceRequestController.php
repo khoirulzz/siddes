@@ -18,7 +18,7 @@ class LetterServiceRequestController extends Controller
     public function index()
     {
         $items = LetterServiceRequest::query()
-            ->orderByDesc('submitted_at')
+            ->orderByNullable('submitted_at', 'desc')
             ->orderByDesc('id')
             ->paginate(20);
 

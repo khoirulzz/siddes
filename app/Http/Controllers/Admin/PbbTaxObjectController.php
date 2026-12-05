@@ -7,6 +7,7 @@ use App\Exceptions\PbbImportException;
 use App\Models\PbbTaxObject;
 use App\Services\PbbImportService;
 use App\Support\PbbImportSchema;
+use App\Support\PbbNop;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -30,12 +31,12 @@ class PbbTaxObjectController extends Controller
             ->when($keyword !== '', function ($query) use ($keyword): void {
                 $digits = preg_replace('/\D+/', '', $keyword) ?: $keyword;
                 $query->where(function ($builder) use ($keyword, $digits): void {
-                    $builder->where('nop', 'like', '%' . $keyword . '%')
-                        ->orWhere('nama_wp_sppt', 'like', '%' . $keyword . '%')
-                        ->orWhere('jalan_wp_sppt', 'like', '%' . $keyword . '%')
-                        ->orWhere('jalan_op_sppt', 'like', '%' . $keyword . '%')
-                        ->orWhere('desa_wp_sppt', 'like', '%' . $keyword . '%')
-                        ->orWhere('nop_normalized', 'like', '%' . $digits . '%');
+                    $builder->whereTextLike('nop', '%' . $keyword . '%')
+                        ->orWhereTextLike('nama_wp_sppt', '%' . $keyword . '%')
+                        ->orWhereTextLike('jalan_wp_sppt', '%' . $keyword . '%')
+                        ->orWhereTextLike('jalan_op_sppt', '%' . $keyword . '%')
+                        ->orWhereTextLike('desa_wp_sppt', '%' . $keyword . '%')
+                        ->orWhereTextLike('nop_normalized', '%' . $digits . '%');
                 });
             })
             ->when($year, fn ($query) => $query->where('tax_year', $year))
@@ -115,12 +116,7 @@ class PbbTaxObjectController extends Controller
         try {
             $yearOverride = isset($payload['year_override']) ? (int) $payload['year_override'] : null;
             $preview = $importService->preview($file, $yearOverride);
-            $token = 'pbb_import_' . \Str::uuid()->toString();
-            
-            Cache::put($token, [
-                'filename' => $file->getClientOriginalName(),
-                'preview' => $preview,
-            ], now()->addMinutes(15));
+            $token = $this->cacheImportPreview($request, $file, $preview, $yearOverride);
 
             return response()->json([
                 'token' => $token,
@@ -134,9 +130,7 @@ class PbbTaxObjectController extends Controller
         } catch (\Throwable $exception) {
             Log::error('PBB import preview failed.', [
                 'user_id' => $request->user()?->id,
-                'filename' => $file?->getClientOriginalName(),
                 'exception_class' => $exception::class,
-                'message' => $exception->getMessage(),
             ]);
 
             return response()->json([
@@ -151,17 +145,32 @@ class PbbTaxObjectController extends Controller
         $file = $request->file('file');
         
         $cached = Cache::get($payload['preview_token']);
-        if (! $cached || $cached['filename'] !== $file?->getClientOriginalName()) {
+        $yearOverride = isset($payload['year_override']) ? (int) $payload['year_override'] : null;
+        if (! $cached
+            || ($cached['user_id'] ?? null) !== (int) $request->user()->id
+            || $cached['filename'] !== $file?->getClientOriginalName()
+            || ($cached['year_override'] ?? null) !== $yearOverride
+            || ! is_string($cached['preview']['file_hash'] ?? null)
+            || ! hash_equals($cached['preview']['file_hash'], (string) hash_file('sha256', $file->getRealPath()))) {
             return response()->json([
                 'message' => 'Sesi import telah kedaluwarsa atau file tidak cocok. Silakan periksa file kembali.',
                 'errors' => ['file' => ['Sesi import telah kedaluwarsa atau file tidak cocok.']],
             ], 422);
         }
 
-        Cache::forget($payload['preview_token']);
-
         try {
-            $result = $importService->commit($cached['preview'], $file->getClientOriginalName());
+            $preview = $importService->preview($file, $yearOverride);
+            if (! hash_equals($cached['preview']['fingerprint'], $preview['fingerprint'])) {
+                Cache::forget($payload['preview_token']);
+
+                return response()->json([
+                    'message' => 'Data berubah sejak pratinjau terakhir. Tinjau kembali hasil terbaru sebelum mengimpor.',
+                    'token' => $this->cacheImportPreview($request, $file, $preview, $yearOverride),
+                    'preview' => $importService->publicPreview($preview),
+                ], 409);
+            }
+            Cache::forget($payload['preview_token']);
+            $result = $importService->commit($preview, $file->getClientOriginalName());
 
             $message = sprintf(
                 'Import PBB selesai: %d baru, %d diperbarui, %d tidak berubah, dan %d dilewati.',
@@ -185,7 +194,6 @@ class PbbTaxObjectController extends Controller
         } catch (\Throwable $exception) {
             Log::error('PBB import commit failed.', [
                 'user_id' => $request->user()?->id,
-                'filename' => $file?->getClientOriginalName(),
                 'exception_class' => $exception::class,
             ]);
 
@@ -193,6 +201,19 @@ class PbbTaxObjectController extends Controller
                 'message' => 'Import gagal disimpan dan seluruh perubahan dibatalkan. Silakan periksa laporan lalu coba lagi.',
             ], 500);
         }
+    }
+
+    private function cacheImportPreview(Request $request, UploadedFile $file, array $preview, ?int $yearOverride): string
+    {
+        $token = 'pbb_import_' . \Str::uuid()->toString();
+        Cache::put($token, [
+            'user_id' => (int) $request->user()->id,
+            'filename' => $file->getClientOriginalName(),
+            'year_override' => $yearOverride,
+            'preview' => $preview,
+        ], now()->addMinutes(15));
+
+        return $token;
     }
 
     private function validateImportRequest(Request $request, bool $requireToken = false): array
@@ -334,7 +355,7 @@ class PbbTaxObjectController extends Controller
         $validated['rw_op_sppt'] = $this->normalizeCode($validated['rw_op_sppt'] ?? null);
 
         $nopRaw = trim((string) $validated['nop']);
-        $nopNormalized = preg_replace('/\D+/', '', $nopRaw) ?: '';
+        $nopNormalized = PbbNop::normalize($nopRaw);
 
         return [
             'nop' => $nopRaw,

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\ConfigurationUrlParser;
 
 /**
  * DiagnosticController — endpoint sementara untuk verifikasi PHP2Shell patch di Render.com.
@@ -62,7 +63,20 @@ class DiagnosticController extends Controller
         $memoryLimit = ini_get('memory_limit');
 
         // Check loaded extensions
-        $criticalExtensions = ['pdo_mysql', 'gd', 'zip', 'opcache', 'bcmath', 'mbstring'];
+        // Resolve DB_URL just as Laravel does, without opening a DB connection.
+        $connectionName = (string) config('database.default');
+        $databaseConfig = (new ConfigurationUrlParser)->parseConfiguration(
+            config('database.connections.'.$connectionName, []),
+        );
+        $databaseDriver = $databaseConfig['driver'] ?? $connectionName;
+        $databaseExtension = match ($databaseDriver) {
+            'mysql', 'mariadb' => 'pdo_mysql',
+            'pgsql' => 'pdo_pgsql',
+            'sqlite' => 'pdo_sqlite',
+            'sqlsrv' => 'pdo_sqlsrv',
+            default => null,
+        };
+        $criticalExtensions = array_filter([$databaseExtension, 'gd', 'zip', 'opcache', 'bcmath', 'mbstring']);
         $loadedExts = [];
         foreach ($criticalExtensions as $ext) {
             $loadedExts[$ext] = extension_loaded($ext);
@@ -99,6 +113,10 @@ class DiagnosticController extends Controller
                 'max_input_nesting_level'         => ini_get('max_input_nesting_level'),
             ],
             'extensions' => $loadedExts,
+            'database' => [
+                'driver' => $databaseDriver,
+                'required_extension' => $databaseExtension,
+            ],
             'server' => [
                 'software'    => $serverSoftware,
                 'php_sapi'    => PHP_SAPI,

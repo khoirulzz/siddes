@@ -38,11 +38,14 @@ class PopulationStatHelper
     {
         $driver ??= DB::connection()->getDriverName();
         $dateColumn = 'COALESCE(tanggal_lahir, birth_date)';
+        // Use the application calendar consistently, including frozen test time.
+        $today = "'".now()->toDateString()."'";
         $ageExpression = match ($driver) {
-            'sqlite' => "(CAST(strftime('%Y', 'now') AS INTEGER) - CAST(strftime('%Y', {$dateColumn}) AS INTEGER) - (strftime('%m-%d', 'now') < strftime('%m-%d', {$dateColumn})))",
-            'pgsql' => "EXTRACT(YEAR FROM age(CURRENT_DATE, {$dateColumn}))",
-            default => "TIMESTAMPDIFF(YEAR, {$dateColumn}, CURDATE())",
+            'sqlite' => "(CAST(strftime('%Y', {$today}) AS INTEGER) - CAST(strftime('%Y', {$dateColumn}) AS INTEGER) - (strftime('%m-%d', {$today}) < strftime('%m-%d', {$dateColumn})))",
+            'pgsql' => "EXTRACT(YEAR FROM age(DATE {$today}, {$dateColumn}))",
+            default => "TIMESTAMPDIFF(YEAR, {$dateColumn}, {$today})",
         };
+        $birthDay = $driver === 'sqlite' ? "date({$dateColumn})" : $dateColumn;
         $cases = [];
         foreach (self::AGE_BRACKETS as $index => $bracket) {
             $alias = 'age_' . $index;
@@ -50,9 +53,9 @@ class PopulationStatHelper
             $max = $bracket['max'];
 
             if ($max === null) {
-                $cases[] = "SUM(CASE WHEN {$ageExpression} >= {$min} THEN 1 ELSE 0 END) as {$alias}";
+                $cases[] = "SUM(CASE WHEN {$birthDay} <= {$today} AND {$ageExpression} >= {$min} THEN 1 ELSE 0 END) as {$alias}";
             } else {
-                $cases[] = "SUM(CASE WHEN {$ageExpression} BETWEEN {$min} AND {$max} THEN 1 ELSE 0 END) as {$alias}";
+                $cases[] = "SUM(CASE WHEN {$birthDay} <= {$today} AND {$ageExpression} BETWEEN {$min} AND {$max} THEN 1 ELSE 0 END) as {$alias}";
             }
         }
 

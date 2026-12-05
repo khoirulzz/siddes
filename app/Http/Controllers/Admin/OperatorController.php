@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\AccountEmail;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class OperatorController extends Controller
 {
@@ -15,7 +18,7 @@ class OperatorController extends Controller
     public function index()
     {
         return view('dashboard.operators.index', [
-            'items' => User::where('role', 'operator')->latest()->get(),
+            'items' => User::where('role', 'operator')->latestNullable()->get(),
         ]);
     }
 
@@ -39,12 +42,16 @@ class OperatorController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'email', 'max:255', AccountEmail::unique()],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
         $data['role'] = 'operator';
-        User::create($data);
+        try {
+            DB::transaction(fn () => User::create($data));
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['email' => __('validation.unique', ['attribute' => 'email'])]);
+        }
 
         return redirect()->route('dashboard.operators.index')->with('success', 'Operator berhasil ditambahkan.');
     }
@@ -81,7 +88,7 @@ class OperatorController extends Controller
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($operator->id)],
+            'email' => ['required', 'email', 'max:255', AccountEmail::unique($operator->id)],
             'password' => ['nullable', 'string', 'min:8', 'confirmed'],
         ]);
 
@@ -89,7 +96,11 @@ class OperatorController extends Controller
             unset($data['password']);
         }
 
-        $operator->update($data);
+        try {
+            DB::transaction(fn () => $operator->update($data));
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['email' => __('validation.unique', ['attribute' => 'email'])]);
+        }
 
         return redirect()->route('dashboard.operators.index')->with('success', 'Operator berhasil diperbarui.');
     }

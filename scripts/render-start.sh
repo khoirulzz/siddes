@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # =============================================================
-# Render.com Start Script — Laravel 12 + Aiven MySQL + SSL
+# Render.com Start Script — Laravel 12 + Aiven MySQL/PostgreSQL + SSL
 # =============================================================
 set -eu
 
 PORT="${PORT:-10000}"
-RUN_MIGRATIONS="${RUN_MIGRATIONS:-true}"
+RUN_MIGRATIONS="${RUN_MIGRATIONS:-false}"
 MIGRATION_RETRIES="${MIGRATION_RETRIES:-10}"
 MIGRATION_RETRY_SLEEP="${MIGRATION_RETRY_SLEEP:-5}"
 

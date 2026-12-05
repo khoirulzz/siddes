@@ -403,6 +403,16 @@ class PopulationImportService
             'resident' => $resident?->updated_at?->format('Y-m-d H:i:s.u'),
             'membership' => $currentMembership?->updated_at?->format('Y-m-d H:i:s.u'),
             'household' => $targetHousehold?->updated_at?->format('Y-m-d H:i:s.u'),
+            // Source timestamps may only distinguish seconds, including consecutive edits.
+            'resident_values' => $resident
+                ? hash('sha256', json_encode($resident->getAttributes(), JSON_THROW_ON_ERROR))
+                : null,
+            'membership_values' => $currentMembership
+                ? hash('sha256', json_encode($currentMembership->getAttributes(), JSON_THROW_ON_ERROR))
+                : null,
+            'household_values' => $targetHousehold
+                ? hash('sha256', json_encode($targetHousehold->getAttributes(), JSON_THROW_ON_ERROR))
+                : null,
         ];
 
         if ($resident === null) {

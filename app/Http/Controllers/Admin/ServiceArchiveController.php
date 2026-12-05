@@ -136,15 +136,15 @@ class ServiceArchiveController extends Controller
 
         if ($keyword !== '') {
             $query->where(function (Builder $builder) use ($keyword): void {
-                $builder->where('ticket_number', 'like', '%' . $keyword . '%')
-                    ->orWhere('official_number', 'like', '%' . $keyword . '%')
-                    ->orWhere('applicant_name', 'like', '%' . $keyword . '%')
-                    ->orWhere('nik', 'like', '%' . $keyword . '%')
-                    ->orWhere('phone', 'like', '%' . $keyword . '%');
+                $builder->whereTextLike('ticket_number', '%' . $keyword . '%')
+                    ->orWhereTextLike('official_number', '%' . $keyword . '%')
+                    ->orWhereTextLike('applicant_name', '%' . $keyword . '%')
+                    ->orWhereTextLike('nik', '%' . $keyword . '%')
+                    ->orWhereTextLike('phone', '%' . $keyword . '%');
             });
         }
 
-        return $query->orderByDesc('submitted_at')->orderByDesc('id')->paginate(20)->withQueryString();
+        return $query->orderByNullable('submitted_at', 'desc')->orderByDesc('id')->paginate(20)->withQueryString();
     }
 
     private function pbbItems(string $keyword, string $status): LengthAwarePaginator
@@ -153,18 +153,18 @@ class ServiceArchiveController extends Controller
 
         if ($keyword !== '') {
             $query->where(function (Builder $builder) use ($keyword): void {
-                $builder->where('applicant_name', 'like', '%' . $keyword . '%')
-                    ->orWhere('phone', 'like', '%' . $keyword . '%')
-                    ->orWhere('nop', 'like', '%' . $keyword . '%')
-                    ->orWhere('ticket_code', 'like', '%' . $keyword . '%');
+                $builder->whereTextLike('applicant_name', '%' . $keyword . '%')
+                    ->orWhereTextLike('phone', '%' . $keyword . '%')
+                    ->orWhereTextLike('nop', '%' . $keyword . '%')
+                    ->orWhereTextLike('ticket_code', '%' . $keyword . '%');
             });
         }
 
         if ($status !== '') {
-            $query->where('status', $status);
+            $query->whereTextEquals('status', $status);
         }
 
-        return $query->orderByDesc('submitted_at')->orderByDesc('id')->paginate(20)->withQueryString();
+        return $query->orderByNullable('submitted_at', 'desc')->orderByDesc('id')->paginate(20)->withQueryString();
     }
 
     private function complaintItems(string $keyword, string $status): LengthAwarePaginator
@@ -173,18 +173,18 @@ class ServiceArchiveController extends Controller
 
         if ($keyword !== '') {
             $query->where(function (Builder $builder) use ($keyword): void {
-                $builder->where('ticket_code', 'like', '%' . $keyword . '%')
-                    ->orWhere('reporter_name', 'like', '%' . $keyword . '%')
-                    ->orWhere('nik', 'like', '%' . $keyword . '%')
-                    ->orWhere('subject', 'like', '%' . $keyword . '%')
-                    ->orWhere('phone', 'like', '%' . $keyword . '%');
+                $builder->whereTextLike('ticket_code', '%' . $keyword . '%')
+                    ->orWhereTextLike('reporter_name', '%' . $keyword . '%')
+                    ->orWhereTextLike('nik', '%' . $keyword . '%')
+                    ->orWhereTextLike('subject', '%' . $keyword . '%')
+                    ->orWhereTextLike('phone', '%' . $keyword . '%');
             });
         }
 
         if ($status !== '') {
-            $query->where('status', $status);
+            $query->whereTextEquals('status', $status);
         }
 
-        return $query->orderByDesc('submitted_at')->orderByDesc('id')->paginate(20)->withQueryString();
+        return $query->orderByNullable('submitted_at', 'desc')->orderByDesc('id')->paginate(20)->withQueryString();
     }
 }

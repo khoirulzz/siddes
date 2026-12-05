@@ -110,7 +110,7 @@ class PopulationRecord extends Model
     {
         if ($hamlet && $hamlet !== 'Semua') {
             $query->where(function (Builder $builder) use ($hamlet): void {
-                $builder->where('dusun', $hamlet)->orWhere('hamlet', $hamlet);
+                $builder->whereTextEquals('dusun', $hamlet)->orWhereTextEquals('hamlet', $hamlet);
             });
         }
     }

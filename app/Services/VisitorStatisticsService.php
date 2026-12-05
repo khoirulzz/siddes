@@ -24,23 +24,32 @@ class VisitorStatisticsService
     public function record(string $date, string $visitorHash): void
     {
         DB::transaction(function () use ($date, $visitorHash): void {
-            try {
-                DB::table('website_visitor_days')->insert([
-                    'visit_date' => $date,
-                    'visitor_hash' => $visitorHash,
-                ]);
-            } catch (UniqueConstraintViolationException) {
+            if (! $this->insertUnlessDuplicate('website_visitor_days', [
+                'visit_date' => $date,
+                'visitor_hash' => $visitorHash,
+            ])) {
                 return;
             }
 
-            try {
-                DB::table('website_daily_stats')->insert(['visit_date' => $date, 'visitors' => 0]);
-            } catch (UniqueConstraintViolationException) {
-                // Another visitor has already initialized this day's aggregate.
-            }
-
-            DB::table('website_daily_stats')->where('visit_date', $date)->increment('visitors');
+            $visitors = DB::connection()->getQueryGrammar()->wrap('website_daily_stats.visitors');
+            // Initialize or increment under one write lock, preserving history.
+            DB::table('website_daily_stats')->upsert(
+                [['visit_date' => $date, 'visitors' => 1]],
+                ['visit_date'],
+                ['visitors' => DB::raw($visitors.' + 1')]
+            );
         }, 3);
+    }
+
+    private function insertUnlessDuplicate(string $table, array $values): bool
+    {
+        try {
+            // Roll back the savepoint before catching a duplicate. PostgreSQL
+            // otherwise leaves the surrounding transaction in an aborted state.
+            return DB::transaction(static fn () => DB::table($table)->insert($values));
+        } catch (UniqueConstraintViolationException) {
+            return false;
+        }
     }
 
     public function summary(): ?array
@@ -51,14 +60,15 @@ class VisitorStatisticsService
 
         $today = $this->today();
         $load = static function () use ($today): array {
-            $row = DB::table('website_daily_stats')->selectRaw(
+            // A failed optional read must not abort a caller's transaction.
+            $row = DB::transaction(static fn () => DB::table('website_daily_stats')->selectRaw(
                 'COALESCE(SUM(CASE WHEN visit_date = ? THEN visitors ELSE 0 END), 0) AS today,
                  COALESCE(SUM(CASE WHEN visit_date = ? THEN visitors ELSE 0 END), 0) AS yesterday,
                  COALESCE(SUM(CASE WHEN visit_date >= ? AND visit_date <= ? THEN visitors ELSE 0 END), 0) AS month,
                  COALESCE(SUM(visitors), 0) AS total, MIN(visit_date) AS started_on',
                 [$today->toDateString(), $today->subDay()->toDateString(),
                     $today->startOfMonth()->toDateString(), $today->toDateString()]
-            )->first();
+            )->first());
 
             return [
                 'available' => true,

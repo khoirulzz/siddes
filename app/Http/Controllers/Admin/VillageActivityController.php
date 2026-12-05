@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\VillageActivity;
 use App\Services\ImageUploadService;
+use App\Support\DatabaseExpressions;
+use App\Support\TextSearch;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -28,14 +30,14 @@ class VillageActivityController extends Controller
         $baseQuery = VillageActivity::query()
             ->when($keyword !== '', function ($query) use ($keyword): void {
                 $query->where(function ($builder) use ($keyword): void {
-                    $builder->where('title', 'like', '%' . $keyword . '%')
-                        ->orWhere('location', 'like', '%' . $keyword . '%')
-                        ->orWhere('person_in_charge', 'like', '%' . $keyword . '%')
-                        ->orWhere('summary', 'like', '%' . $keyword . '%');
+                    $builder->whereTextLike('title', '%' . $keyword . '%')
+                        ->orWhereTextLike('location', '%' . $keyword . '%')
+                        ->orWhereTextLike('person_in_charge', '%' . $keyword . '%')
+                        ->orWhereTextLike('summary', '%' . $keyword . '%');
                 });
             })
-            ->when($category !== '', fn ($query) => $query->where('category', $category))
-            ->when($status !== '', fn ($query) => $query->where('status', $status))
+            ->when($category !== '', fn ($query) => $query->whereTextEquals('category', $category))
+            ->when($status !== '', fn ($query) => $query->whereTextEquals('status', $status))
             ->when(
                 $year !== '' && ctype_digit($year),
                 fn ($query) => $query->whereYear('activity_date', (int) $year)
@@ -56,42 +58,21 @@ class VillageActivityController extends Controller
             )
             ->first();
 
-        $categorySummary = (clone $baseQuery)
-            ->selectRaw('category, COUNT(*) as total')
-            ->groupBy('category')
-            ->orderByDesc('total')
-            ->get();
+        $categorySummary = TextSearch::counts($baseQuery, 'category', true);
+        $statusSummary = TextSearch::counts($baseQuery, 'status', true);
 
-        $statusSummary = (clone $baseQuery)
-            ->selectRaw('status, COUNT(*) as total')
-            ->groupBy('status')
-            ->orderByDesc('total')
-            ->get();
-
+        $activityYear = DatabaseExpressions::activityYear();
         $yearlyBudgetSummary = (clone $baseQuery)
-            ->selectRaw('YEAR(activity_date) as year, COALESCE(SUM(budget), 0) as total_budget')
-            ->groupByRaw('YEAR(activity_date)')
-            ->orderByRaw('YEAR(activity_date)')
+            ->selectRaw("{$activityYear} as year, COALESCE(SUM(budget), 0) as total_budget")
+            ->groupByRaw($activityYear)
+            ->orderByRaw($activityYear)
             ->get();
 
-        $categoryOptions = VillageActivity::query()
-            ->whereNotNull('category')
-            ->where('category', '!=', '')
-            ->select('category')
-            ->distinct()
-            ->orderBy('category')
-            ->pluck('category');
-
-        $statusOptions = VillageActivity::query()
-            ->whereNotNull('status')
-            ->where('status', '!=', '')
-            ->select('status')
-            ->distinct()
-            ->orderBy('status')
-            ->pluck('status');
+        $categoryOptions = TextSearch::values(VillageActivity::query(), 'category');
+        $statusOptions = TextSearch::values(VillageActivity::query(), 'status');
 
         $yearOptions = VillageActivity::query()
-            ->selectRaw('YEAR(activity_date) as year')
+            ->selectRaw("{$activityYear} as year")
             ->whereNotNull('activity_date')
             ->distinct()
             ->orderByDesc('year')

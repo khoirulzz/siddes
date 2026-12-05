@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\PbbNop;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
@@ -9,6 +10,7 @@ class PbbTaxObject extends Model
 {
     protected $fillable = [
         'nop',
+        'nop_normalized',
         'nama_wp_sppt',
         'jalan_wp_sppt',
         'rt_wp_sppt',
@@ -32,6 +34,15 @@ class PbbTaxObject extends Model
         'status',
         'notes',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $object): void {
+            if (array_key_exists('nop', $object->getAttributes())) {
+                $object->nop_normalized = PbbNop::normalize((string) $object->nop);
+            }
+        });
+    }
 
     protected function casts(): array
     {

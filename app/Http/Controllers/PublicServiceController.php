@@ -13,6 +13,7 @@ use App\Models\PopulationRecord;
 use App\Services\CloudinaryService;
 use App\Services\ImageUploadService;
 use App\Services\LetterDocumentService;
+use App\Services\PbbTaxObjectLookup;
 use App\Services\ServiceArchiveService;
 use App\Support\LetterSchema;
 use App\Support\MediaSecurity;
@@ -347,7 +348,7 @@ class PublicServiceController extends Controller
         if ($this->hasPbbTicketCodeColumn()) {
             $query->where('ticket_code', $normalizedKeyword);
         } else {
-            $query->where('notes', 'like', '%TIKET:' . $normalizedKeyword . '%');
+            $query->whereTextLike('notes', '%TIKET:' . $normalizedKeyword . '%');
         }
 
         $paymentRequest = $query->first();
@@ -554,27 +555,7 @@ class PublicServiceController extends Controller
 
     private function resolvePbbObjectByNop(string $nop, ?int $taxYear = null): ?PbbTaxObject
     {
-        $cleanNop = trim($nop);
-        if ($cleanNop === '') {
-            return null;
-        }
-
-        $normalizedNop = $this->normalizeNop($cleanNop);
-
-        $query = PbbTaxObject::query()
-            ->where(function ($builder) use ($cleanNop, $normalizedNop): void {
-                $builder->where('nop', $cleanNop);
-
-                if ($normalizedNop !== '') {
-                    $builder->orWhere('nop_normalized', $normalizedNop);
-                }
-            });
-
-        if ($taxYear) {
-            $query->where('tax_year', $taxYear);
-        }
-
-        return $query->orderByDesc('tax_year')->first();
+        return app(PbbTaxObjectLookup::class)->find($nop, $taxYear);
     }
 
     /**
@@ -610,11 +591,6 @@ class PublicServiceController extends Controller
         }
 
         return array_values($resolved);
-    }
-
-    private function normalizeNop(string $value): string
-    {
-        return preg_replace('/\D+/', '', $value) ?: '';
     }
 
     private function normalizePhone(string $phone): string

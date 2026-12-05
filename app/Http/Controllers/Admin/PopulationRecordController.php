@@ -8,9 +8,11 @@ use App\Models\PopulationImportRun;
 use App\Models\PopulationRecord;
 use App\Services\PopulationHouseholdSyncService;
 use App\Support\PopulationStatHelper;
+use App\Support\TextSearch;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Http\Request;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,9 +41,8 @@ class PopulationRecordController extends Controller
         $this->applySearchFilter($residentStatsQuery, $search);
 
         $filteredTotal = (clone $residentStatsQuery)->count();
-        $genderByHamlet = (clone $residentStatsQuery)
-            ->selectRaw('COALESCE(jenis_kelamin, gender) as gender_name, COUNT(*) as total')
-            ->groupByRaw('COALESCE(jenis_kelamin, gender)')
+        $gender = TextSearch::genderExpression($residentStatsQuery->getConnection());
+        $genderByHamlet = TextSearch::aggregate($residentStatsQuery, $gender, 'gender_name', ['total' => 'COUNT(*)'])
             ->pluck('total', 'gender_name');
 
         $householdsQuery = Household::query()
@@ -52,19 +53,19 @@ class PopulationRecordController extends Controller
             ]);
 
         if ($selectedHamlet !== 'Semua') {
-            $householdsQuery->where('dusun', $selectedHamlet);
+            $householdsQuery->whereTextEquals('dusun', $selectedHamlet);
         }
 
         if ($search !== '') {
             $digits = preg_replace('/\D+/', '', $search) ?: $search;
             $householdsQuery->where(function ($query) use ($search, $digits): void {
-                $query->where('no_kk', 'like', '%' . $digits . '%')
-                    ->orWhere('nama_kepala_keluarga', 'like', '%' . $search . '%')
-                    ->orWhere('dusun', 'like', '%' . $search . '%')
+                $query->whereTextLike('no_kk', '%' . $digits . '%')
+                    ->orWhereTextLike('nama_kepala_keluarga', '%' . $search . '%')
+                    ->orWhereTextLike('dusun', '%' . $search . '%')
                     ->orWhereHas('currentMembers.resident', function ($residentQuery) use ($search, $digits): void {
-                        $residentQuery->where('nik', 'like', '%' . $digits . '%')
-                            ->orWhere('nama_lengkap', 'like', '%' . $search . '%')
-                            ->orWhere('full_name', 'like', '%' . $search . '%');
+                        $residentQuery->whereTextLike('nik', '%' . $digits . '%')
+                            ->orWhereTextLike('nama_lengkap', '%' . $search . '%')
+                            ->orWhereTextLike('full_name', '%' . $search . '%');
                     });
             });
         }
@@ -89,14 +90,14 @@ class PopulationRecordController extends Controller
                 $records->where('status_keberadaan', PopulationRecord::PRESENCE_DECEASED);
             }
             $this->applySearchFilter($records, $search);
-            $records = $records
-                ->orderByRaw('COALESCE(dusun, hamlet)')
-                ->orderByRaw('COALESCE(nama_lengkap, full_name)')
+            $records = TextSearch::orderExpression($records, 'COALESCE(dusun, hamlet)');
+            $records = TextSearch::orderExpression($records, 'COALESCE(nama_lengkap, full_name)')
+                ->orderBy('id')
                 ->paginate(40)
                 ->withQueryString();
         } else {
             $households = $householdsQuery
-                ->orderByDesc('updated_at')
+                ->orderByNullable('updated_at', 'desc')
                 ->orderBy('no_kk')
                 ->paginate(30, ['*'], 'kk_page')
                 ->withQueryString();
@@ -119,7 +120,7 @@ class PopulationRecordController extends Controller
             ],
             'recentImports' => PopulationImportRun::query()
                 ->with('user:id,name')
-                ->latest()
+                ->latestNullable()
                 ->limit(5)
                 ->get(),
         ]);
@@ -135,21 +136,20 @@ class PopulationRecordController extends Controller
         $query = PopulationRecord::query()->active()->inHamlet($selectedHamlet);
         $this->applySearchFilter($query, $search);
 
-        $hamlets = (clone $query)
-            ->selectRaw('COALESCE(dusun, hamlet) as hamlet_name, COUNT(*) as total')
-            ->groupByRaw('COALESCE(dusun, hamlet)')
-            ->orderByRaw('COALESCE(dusun, hamlet)')
-            ->get();
-        $genders = (clone $query)
-            ->selectRaw('COALESCE(jenis_kelamin, gender) as gender_name, COUNT(*) as total')
-            ->groupByRaw('COALESCE(jenis_kelamin, gender)')
+        $hamlets = TextSearch::aggregate($query, 'COALESCE(dusun, hamlet)', 'hamlet_name', ['total' => 'COUNT(*)']);
+        $gender = TextSearch::genderExpression($query->getConnection());
+        $genders = TextSearch::aggregate($query, $gender, 'gender_name', ['total' => 'COUNT(*)'])
             ->pluck('total', 'gender_name');
         $ageSummary = PopulationStatHelper::formatAgeAggregation(
             (clone $query)->selectRaw(PopulationStatHelper::buildAgeSqlCases())->first(),
         );
         $educationSummary = PopulationStatHelper::buildEducationSummary(
-            (clone $query)->selectRaw("COALESCE(NULLIF(pendidikan_update, ''), pendidikan) as pendidikan, COUNT(*) as total")
-                ->groupByRaw("COALESCE(NULLIF(pendidikan_update, ''), pendidikan)")->get(),
+            TextSearch::aggregate(
+                $query,
+                "COALESCE(NULLIF(RTRIM(pendidikan_update), ''), pendidikan)",
+                'pendidikan',
+                ['total' => 'COUNT(*)'],
+            ),
         );
 
         return response()->json([
@@ -197,8 +197,11 @@ class PopulationRecordController extends Controller
     {
         $payload = $this->validatePayload($request);
 
-        $resident = PopulationRecord::create($this->extractResidentPayload($payload));
-        $household = $this->householdSync->sync($resident, $payload);
+        $household = DB::transaction(function () use ($payload): Household {
+            $resident = PopulationRecord::create($this->extractResidentPayload($payload));
+
+            return $this->householdSync->sync($resident, $payload);
+        }, 3);
         Cache::forget('dashboard_population_summary');
 
         if ($request->filled('context_household_id')) {
@@ -260,8 +263,13 @@ class PopulationRecordController extends Controller
     {
         $payload = $this->validatePayload($request);
 
-        $populationRecord->update($this->extractResidentPayload($payload));
-        $household = $this->householdSync->sync($populationRecord, $payload);
+        $household = DB::transaction(function () use ($populationRecord, $payload): Household {
+            // A retry needs fresh model state after any earlier attempt was rolled back.
+            $resident = PopulationRecord::query()->findOrFail($populationRecord->getKey());
+            $resident->update($this->extractResidentPayload($payload));
+
+            return $this->householdSync->sync($resident, $payload);
+        }, 3);
         Cache::forget('dashboard_population_summary');
 
         if ($request->integer('context_household_id') === $household->id) {
@@ -423,11 +431,11 @@ class PopulationRecordController extends Controller
         $digits = preg_replace('/\D+/', '', $search) ?: $search;
 
         $query->where(function (Builder $builder) use ($digits, $search): void {
-            $builder->where('nik', 'like', '%' . $digits . '%')
-                ->orWhere('no_kk', 'like', '%' . $digits . '%')
-                ->orWhere('nkk', 'like', '%' . $digits . '%')
-                ->orWhere('nama_lengkap', 'like', '%' . $search . '%')
-                ->orWhere('full_name', 'like', '%' . $search . '%');
+            $builder->whereTextLike('nik', '%' . $digits . '%')
+                ->orWhereTextLike('no_kk', '%' . $digits . '%')
+                ->orWhereTextLike('nkk', '%' . $digits . '%')
+                ->orWhereTextLike('nama_lengkap', '%' . $search . '%')
+                ->orWhereTextLike('full_name', '%' . $search . '%');
         });
     }
 

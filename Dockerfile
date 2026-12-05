@@ -17,10 +17,14 @@ COPY ca.pem /etc/ssl/certs/aiven-ca.pem
 
 RUN install-php-extensions \
     pdo_mysql \
+    pdo_pgsql \
     gd \
     zip \
     opcache \
     bcmath
+
+# Fail the image build if either database driver required during migration is missing.
+RUN php -r 'if (!extension_loaded("pdo_mysql") || !extension_loaded("pdo_pgsql")) { fwrite(STDERR, "Required PDO database driver missing\n"); exit(1); }'
 
 # Remove file capabilities from frankenphp so it can run as non-root on Render
 RUN apk add --no-cache libcap && setcap -r /usr/local/bin/frankenphp
@@ -59,4 +63,4 @@ RUN chown -R www-data:www-data /app/storage /app/bootstrap/cache \
 EXPOSE 10000
 
 # Run optimizations, migrations and start FrankenPHP
-CMD sh -c "php artisan config:cache && php artisan route:cache && php artisan view:cache && php artisan storage:link --force && if [ \"\$RUN_MIGRATIONS\" = \"true\" ]; then php artisan migrate --force --no-interaction; fi && exec frankenphp php-server --root public/ --listen :\$PORT"
+CMD sh -c "if [ \"\$RENDER_GIT_BRANCH\" = \"migration/siddes-staging\" ] || [ \"\$STAGING_ACCESS_REQUIRED\" = \"true\" ]; then exec sh /app/scripts/render-staging-start.sh; fi; php artisan config:cache && php artisan route:cache && php artisan view:cache && php artisan storage:link --force && if [ \"\$RUN_MIGRATIONS\" = \"true\" ]; then php artisan migrate --force --no-interaction; fi && exec frankenphp php-server --root public/ --listen :\$PORT"

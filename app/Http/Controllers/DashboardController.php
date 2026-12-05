@@ -11,6 +11,8 @@ use App\Models\News;
 use App\Models\PbbPaymentRequest;
 use App\Models\PopulationRecord;
 use App\Models\VillageActivity;
+use App\Support\DatabaseExpressions;
+use App\Support\TextSearch;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -26,26 +28,21 @@ class DashboardController extends Controller
         [$monitorCards, $stats] = $this->buildMonitoringCards($periodStart, $periodEnd, $selectedPeriod);
 
         $populationSummary = Cache::remember('dashboard_population_summary', 300, function () {
-            return PopulationRecord::query()->active()
-                ->selectRaw('hamlet, COUNT(*) as total')
-                ->groupBy('hamlet')
-                ->orderBy('hamlet')
-                ->get();
+            return TextSearch::counts(PopulationRecord::query()->active(), 'hamlet');
         });
 
         $activitiesChartQuery = Cache::remember('dashboard_activities_chart', 300, function () {
-            return VillageActivity::query()
-                ->selectRaw('category, COUNT(*) as total')
-                ->groupBy('category')
-                ->get();
+            return TextSearch::counts(VillageActivity::query(), 'category');
         });
 
         $budgetChartQuery = Cache::remember('dashboard_budget_chart', 300, function () {
+            $activityYear = DatabaseExpressions::activityYear();
+
             return VillageActivity::query()
-                ->selectRaw('YEAR(activity_date) as year, SUM(budget) as total_budget')
+                ->selectRaw("{$activityYear} as year, SUM(budget) as total_budget")
                 ->whereNotNull('activity_date')
-                ->groupByRaw('YEAR(activity_date)')
-                ->orderByRaw('YEAR(activity_date)')
+                ->groupByRaw($activityYear)
+                ->orderByRaw($activityYear)
                 ->get();
         });
 

@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Models\WebsiteSetting;
 use App\Services\VisitorStatisticsService;
 use App\Support\PublicMedia;
+use App\Support\TextSearch;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -49,6 +50,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        TextSearch::register();
+
         if (str_starts_with((string) config('app.url'), 'https://')) {
             URL::forceScheme('https');
         }

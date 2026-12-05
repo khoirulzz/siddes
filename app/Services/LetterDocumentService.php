@@ -76,29 +76,37 @@ class LetterDocumentService
         $code = LetterSchema::codeForType($letterType);
 
         if (! Schema::hasTable('letter_number_counters')) {
-            return $this->fallbackIssueLetterNumber($year, $month, $code);
+            throw new RuntimeException('Penomoran surat belum siap. Hubungi administrator untuk memeriksa migrasi database.');
         }
 
         $sequence = DB::transaction(function () use ($year, $code): int {
+            // A lock on an absent row cannot serialize first-time issuance.
+            // The composite unique key arbitrates initialization on every engine.
+            LetterNumberCounter::query()->insertOrIgnore([
+                'year' => $year,
+                'letter_code' => $code,
+                'last_number' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
             $counter = LetterNumberCounter::query()
                 ->where('year', $year)
                 ->where('letter_code', $code)
                 ->lockForUpdate()
-                ->first();
+                ->firstOrFail();
 
-            if (! $counter) {
-                $counter = LetterNumberCounter::create([
-                    'year' => $year,
-                    'letter_code' => $code,
-                    'last_number' => 0,
-                ]);
-            }
-
-            $counter->last_number += 1;
+            // Reconcile a missing/stale counter without rewriting old letters.
+            // Numbered letters carry their issue year in the canonical suffix.
+            // Legacy sequences without an official number are reserved
+            // conservatively, because their issue year may be unavailable.
+            $historical = (int) LetterServiceRequest::query()->where('letter_code', $code)
+                ->where(fn ($query) => $query->where('official_number', 'like', '%/'.$year)->orWhereNull('official_number'))
+                ->max('letter_sequence');
+            $counter->last_number = max((int) $counter->last_number, $historical) + 1;
             $counter->save();
 
             return (int) $counter->last_number;
-        });
+        }, 3);
 
         $padded = str_pad((string) $sequence, 3, '0', STR_PAD_LEFT);
         $romanMonth = self::ROMAN_MONTHS[$month] ?? '';
@@ -107,36 +115,6 @@ class LetterDocumentService
         return [
             'code' => $code,
             'sequence' => $sequence,
-            'sequence_padded' => $padded,
-            'official_number' => $official,
-        ];
-    }
-
-    /**
-     * @return array{code:string,sequence:int,sequence_padded:string,official_number:string}
-     */
-    private function fallbackIssueLetterNumber(int $year, int $month, string $code): array
-    {
-        $next = 1;
-
-        if (
-            Schema::hasTable('letter_service_requests')
-            && Schema::hasColumn('letter_service_requests', 'letter_code')
-            && Schema::hasColumn('letter_service_requests', 'letter_sequence')
-        ) {
-            $last = (int) LetterServiceRequest::query()
-                ->where('letter_code', $code)
-                ->max('letter_sequence');
-            $next = $last + 1;
-        }
-
-        $padded = str_pad((string) $next, 3, '0', STR_PAD_LEFT);
-        $romanMonth = self::ROMAN_MONTHS[$month] ?? '';
-        $official = "{$padded}/{$code}/LMBG/{$romanMonth}/{$year}";
-
-        return [
-            'code' => $code,
-            'sequence' => $next,
             'sequence_padded' => $padded,
             'official_number' => $official,
         ];

@@ -21,7 +21,7 @@ class NewsController extends Controller
     public function index()
     {
         return view('dashboard.news.index', [
-            'items' => News::latest()->paginate(20),
+            'items' => News::latestNullable()->paginate(20),
         ]);
     }
 

@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+aiven-pg-ca.pem
 vendor
 node_modules
 bootstrap/cache/*.php

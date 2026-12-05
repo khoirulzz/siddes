@@ -3,19 +3,20 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class MessagingTest extends TestCase
 {
+    use RefreshDatabase;
+
     protected function setUp(): void
     {
         parent::setUp();
         $this->withoutVite();
         config(['app.key' => 'base64:'.base64_encode(str_repeat('t', 32))]);
         config(['messaging.enabled' => true, 'messaging.base_url' => 'https://messaging.test', 'messaging.operator_key' => str_repeat('o', 32), 'messaging.admin_key' => str_repeat('a', 32)]);
-        $migration = require database_path('migrations/2026_09_17_000001_create_messaging_submissions_table.php');
-        $migration->up();
         Http::preventStrayRequests();
     }
 

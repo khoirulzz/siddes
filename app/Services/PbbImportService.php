@@ -4,6 +4,9 @@ namespace App\Services;
 
 use App\Exceptions\PbbImportException;
 use App\Models\PbbTaxObject;
+use App\Support\PbbNop;
+use Brick\Math\BigDecimal;
+use Brick\Math\Exception\MathException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -200,9 +203,12 @@ class PbbImportService
         } else {
             // NOP validation
             $nopRaw = $values['nop'];
-            $nopNormalized = preg_replace('/\D+/', '', $nopRaw) ?: '';
+            $nopNormalized = PbbNop::normalize($nopRaw);
             if (strlen($nopNormalized) < 10) {
                  $this->addIssue($row, 'error', 'nop', 'invalid_nop', 'NOP terlalu pendek, minimal 10 digit (angka/titik/strip).');
+            }
+            if (mb_strlen($nopRaw) > 255 || strlen($nopNormalized) > 40) {
+                $this->addIssue($row, 'error', 'nop', 'too_long', 'NOP melebihi kapasitas kolom: maksimal 255 karakter dan 40 digit.');
             }
         }
         
@@ -253,7 +259,7 @@ class PbbImportService
             }
         }
 
-        $nopNormalized = preg_replace('/\D+/', '', (string) $merged['nop']) ?: '';
+        $nopNormalized = PbbNop::normalize((string) $merged['nop']);
         $taxObjectData = [
             'nop' => $merged['nop'],
             'nop_normalized' => $nopNormalized,
@@ -285,6 +291,10 @@ class PbbImportService
         $row['tax_object_data'] = $taxObjectData;
         $row['snapshot'] = [
             'tax_object' => $existing?->updated_at?->format('Y-m-d H:i:s.u'),
+            // Some source timestamps have only second precision; hash persisted values too.
+            'tax_object_values' => $existing
+                ? hash('sha256', json_encode($existing->getAttributes(), JSON_THROW_ON_ERROR))
+                : null,
         ];
 
         if ($existing === null) {
@@ -422,13 +432,20 @@ class PbbImportService
         return (int) $value;
     }
 
-    private function decimalValue(string $field, ?string $value, array &$issues): ?float
+    private function decimalValue(string $field, ?string $value, array &$issues): ?string
     {
         if ($value === null || $value === '') {
             return null;
         }
 
-        $raw = preg_replace('/[^0-9,.\-]/', '', $value) ?? '';
+        // Only known currency prefixes and whitespace may be removed. Stripping all
+        // letters would silently change scientific notation or typos into new amounts.
+        $raw = preg_replace('/^[\p{Z}\s]*(?:Rp\.?|IDR)[\p{Z}\s]*/iu', '', $value) ?? '';
+        if (! preg_match('/^[0-9,.\-\p{Z}\s]+$/uD', $raw)) {
+            $issues[] = $this->issue('error', $field, 'invalid_decimal', "Kolom {$field} harus berupa angka/desimal tanpa notasi ilmiah atau teks tambahan.");
+            return null;
+        }
+        $raw = preg_replace('/[\p{Z}\s]+/u', '', $raw) ?? '';
         if ($raw === '' || $raw === '-') {
             return null;
         }
@@ -449,12 +466,26 @@ class PbbImportService
             $normalized = $raw;
         }
 
-        if (! is_numeric($normalized)) {
+        if (! preg_match('/^-?(?:\d+(?:\.\d*)?|\.\d+)$/D', $normalized)) {
             $issues[] = $this->issue('error', $field, 'invalid_decimal', "Kolom {$field} harus berupa angka/desimal.");
             return null;
         }
 
-        return (float) $normalized;
+        try {
+            // Keep exact decimal strings; float conversion can round money or become INF.
+            $decimal = BigDecimal::of($normalized)->toScale(2);
+            // The current chain maps all three fields to legacy DECIMAL(12, 2).
+            $maximum = '9999999999.99';
+            if ($decimal->isNegative() || $decimal->isGreaterThan($maximum)) {
+                $issues[] = $this->issue('error', $field, 'decimal_out_of_range', "Kolom {$field} harus antara 0 dan {$maximum}.");
+                return null;
+            }
+
+            return (string) $decimal;
+        } catch (MathException) {
+            $issues[] = $this->issue('error', $field, 'invalid_decimal', "Kolom {$field} harus berupa angka dengan maksimal dua angka desimal tanpa pembulatan.");
+            return null;
+        }
     }
 
     private function textValue(mixed $value): ?string

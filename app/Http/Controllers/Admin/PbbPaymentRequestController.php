@@ -23,22 +23,22 @@ class PbbPaymentRequestController extends Controller
             $upperKeyword = Str::upper($keyword);
 
             $itemsQuery->where(function ($query) use ($keywordLike, $upperKeyword): void {
-                $query->where('applicant_name', 'like', $keywordLike)
-                    ->orWhere('phone', 'like', $keywordLike)
-                    ->orWhere('nop', 'like', $keywordLike);
+                $query->whereTextLike('applicant_name', $keywordLike)
+                    ->orWhereTextLike('phone', $keywordLike)
+                    ->orWhereTextLike('nop', $keywordLike);
 
                 if ($this->hasTicketCodeColumn()) {
-                    $query->orWhere('ticket_code', 'like', '%' . $upperKeyword . '%');
+                    $query->orWhereTextLike('ticket_code', '%' . $upperKeyword . '%');
                 }
             });
         }
 
         if ($status !== '') {
-            $itemsQuery->where('status', $status);
+            $itemsQuery->whereTextEquals('status', $status);
         }
 
         $items = $itemsQuery
-            ->orderByDesc('submitted_at')
+            ->orderByNullable('submitted_at', 'desc')
             ->orderByDesc('id')
             ->paginate(20)
             ->withQueryString();

@@ -19,7 +19,7 @@ class GalleryController extends Controller
     public function index()
     {
         return view('dashboard.galleries.index', [
-            'items' => Gallery::latest()->paginate(20),
+            'items' => Gallery::latestNullable()->paginate(20),
         ]);
     }
 

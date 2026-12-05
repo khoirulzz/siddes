@@ -169,10 +169,15 @@ return new class extends Migration
                 }
             });
 
-        $this->dropIndexIfExists('pbb_tax_objects', 'pbb_tax_objects_nop_unique');
-        $this->dropIndexIfExists('pbb_tax_objects', 'pbb_tax_objects_nop_year_unique');
+        foreach (Schema::getIndexes('pbb_tax_objects') as $index) {
+            if (($index['unique'] && ! $index['primary'] && $index['columns'] === ['nop'])
+                || ($index['name'] === 'pbb_tax_objects_nop_year_unique'
+                    && (! $index['unique'] || $index['columns'] !== ['nop', 'tax_year']))) {
+                $this->dropIndexIfExists('pbb_tax_objects', $index['name']);
+            }
+        }
 
-        if (! $this->indexExists('pbb_tax_objects', 'pbb_tax_objects_nop_year_unique')) {
+        if (! Schema::hasIndex('pbb_tax_objects', ['nop', 'tax_year'], 'unique')) {
             Schema::table('pbb_tax_objects', function (Blueprint $table): void {
                 $table->unique(['nop', 'tax_year'], 'pbb_tax_objects_nop_year_unique');
             });
@@ -209,25 +214,19 @@ return new class extends Migration
         });
     }
 
-    private function indexExists(string $table, string $indexName): bool
-    {
-        if (! Schema::hasTable($table) || Schema::getConnection()->getDriverName() !== 'mysql') {
-            return false;
-        }
-
-        $indexes = DB::select('SHOW INDEX FROM `' . $table . '` WHERE Key_name = ?', [$indexName]);
-        return $indexes !== [];
-    }
-
     private function dropIndexIfExists(string $table, string $indexName): void
     {
-        if (! $this->indexExists($table, $indexName)) {
-            return;
+        foreach (Schema::getIndexes($table) as $index) {
+            if ($index['name'] === $indexName && ! $index['primary']) {
+                Schema::table($table, function (Blueprint $blueprint) use ($indexName, $index): void {
+                    if ($index['unique']) {
+                        $blueprint->dropUnique($indexName);
+                    } else {
+                        $blueprint->dropIndex($indexName);
+                    }
+                });
+            }
         }
-
-        Schema::table($table, function (Blueprint $table) use ($indexName): void {
-            $table->dropIndex($indexName);
-        });
     }
 
     /**

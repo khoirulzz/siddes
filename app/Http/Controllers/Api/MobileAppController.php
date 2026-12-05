@@ -13,6 +13,7 @@ use App\Models\PbbPaymentRequest;
 use App\Models\PopulationRecord;
 use App\Services\ImageUploadService;
 use App\Services\LetterDocumentService;
+use App\Services\PbbTaxObjectLookup;
 use App\Support\LetterSchema;
 use App\Support\PublicMedia;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -49,7 +50,7 @@ class MobileAppController extends Controller
             ];
         });
 
-        $announcements = \App\Models\Announcement::active()->orderBy('created_at', 'desc')->take($limit)->get()->map(function($item) {
+        $announcements = \App\Models\Announcement::active()->orderByNullable('created_at', 'desc')->take($limit)->get()->map(function($item) {
             return [
                 'id' => $item->id,
                 'title' => $item->title,
@@ -402,35 +403,7 @@ class MobileAppController extends Controller
 
     private function resolvePbbObjectByNop(string $nop, ?int $taxYear = null): ?\App\Models\PbbTaxObject
     {
-        $cleanNop = trim($nop);
-        if ($cleanNop === '') {
-            return null;
-        }
-
-        $normalizedNop = $this->normalizeNop($cleanNop);
-
-        $query = \App\Models\PbbTaxObject::query()
-            ->where(function ($builder) use ($cleanNop, $normalizedNop): void {
-                $builder->where('nop', $cleanNop);
-
-                if ($normalizedNop !== '') {
-                    $builder->orWhereRaw(
-                        'REPLACE(REPLACE(REPLACE(REPLACE(nop, ".", ""), "-", ""), " ", ""), "/", "") = ?',
-                        [$normalizedNop]
-                    );
-                }
-            });
-
-        if ($taxYear) {
-            $query->where('tax_year', $taxYear);
-        }
-
-        return $query->orderByDesc('tax_year')->first();
-    }
-
-    private function normalizeNop(string $value): string
-    {
-        return preg_replace('/\D+/', '', $value) ?: '';
+        return app(PbbTaxObjectLookup::class)->find($nop, $taxYear);
     }
 
     private function normalizePhone(string $phone): string

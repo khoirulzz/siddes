@@ -28,7 +28,7 @@ class PublicAiChatController extends Controller
             ->implode("\n");
 
         $announcements = Announcement::active()
-            ->latest()
+            ->latestNullable()
             ->limit(2)
             ->pluck('title')
             ->map(fn ($t) => '- ' . Str::limit($t, 80))

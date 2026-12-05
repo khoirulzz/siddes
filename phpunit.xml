@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
-         bootstrap="vendor/autoload.php"
+         bootstrap="tests/bootstrap.php"
          colors="true"
 >
     <testsuites>
@@ -18,25 +18,41 @@
         </include>
     </source>
     <php>
-        <env name="APP_ENV" value="testing"/>
-        <env name="APP_KEY" value="base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="/>
-        <env name="APP_MAINTENANCE_DRIVER" value="file"/>
-        <env name="BCRYPT_ROUNDS" value="4"/>
-        <env name="BROADCAST_CONNECTION" value="null"/>
-        <env name="CACHE_STORE" value="array"/>
-        <env name="DB_CONNECTION" value="sqlite"/>
-        <env name="DB_DATABASE" value=":memory:"/>
-        <env name="MAIL_MAILER" value="array"/>
-        <env name="QUEUE_CONNECTION" value="sync"/>
-        <env name="SESSION_DRIVER" value="array"/>
-        <env name="PULSE_ENABLED" value="false"/>
-        <env name="TELESCOPE_ENABLED" value="false"/>
-        <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="APP_ENV" value="testing" force="true"/>
+        <env name="APP_KEY" value="base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" force="true"/>
+        <env name="APP_CONFIG_CACHE" value="bootstrap/cache/siddes-tests-config.php" force="true"/>
+        <env name="APP_ROUTES_CACHE" value="bootstrap/cache/siddes-tests-routes.php" force="true"/>
+        <env name="APP_MAINTENANCE_DRIVER" value="file" force="true"/>
+        <env name="BCRYPT_ROUNDS" value="4" force="true"/>
+        <env name="BROADCAST_CONNECTION" value="null" force="true"/>
+        <env name="CACHE_STORE" value="array" force="true"/>
+        <env name="DB_CONNECTION" value="sqlite" force="true"/>
+        <env name="DB_DATABASE" value=":memory:" force="true"/>
+        <env name="DB_URL" value="" force="true"/>
+        <env name="DB_HOST" value="127.0.0.1" force="true"/>
+        <env name="DB_USERNAME" value="" force="true"/>
+        <env name="DB_PASSWORD" value="" force="true"/>
+        <env name="DB_SOCKET" value="" force="true"/>
+        <env name="RUN_MIGRATIONS" value="false" force="true"/>
+        <env name="LOG_CHANNEL" value="null" force="true"/>
+        <env name="MAIL_MAILER" value="array" force="true"/>
+        <env name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <env name="SESSION_DRIVER" value="array" force="true"/>
+        <env name="PULSE_ENABLED" value="false" force="true"/>
+        <env name="TELESCOPE_ENABLED" value="false" force="true"/>
+        <env name="NIGHTWATCH_ENABLED" value="false" force="true"/>
         <!-- Mock external service credentials agar unit test tidak bergantung .env -->
-        <env name="CLOUDINARY_URL" value="cloudinary://key:secret@cloud"/>
-        <env name="CLOUDINARY_CDN_DOMAIN" value=""/>
-        <env name="GEMINI_API_KEY" value="test-gemini-key"/>
-        <env name="GROQ_API_KEY" value="test-groq-key"/>
-        <env name="MESSAGING_MODULE_ENABLED" value="false"/>
+        <env name="CLOUDINARY_URL" value="cloudinary://key:secret@cloud" force="true"/>
+        <env name="CLOUDINARY_ENABLED" value="false" force="true"/>
+        <env name="CLOUDINARY_CLOUD_NAME" value="synthetic" force="true"/>
+        <env name="CLOUDINARY_API_KEY" value="synthetic-key" force="true"/>
+        <env name="CLOUDINARY_API_SECRET" value="synthetic-secret" force="true"/>
+        <env name="CLOUDINARY_CDN_DOMAIN" value="" force="true"/>
+        <env name="GEMINI_API_KEY" value="test-gemini-key" force="true"/>
+        <env name="GROQ_API_KEY" value="test-groq-key" force="true"/>
+        <env name="MESSAGING_ENABLED" value="false" force="true"/>
+        <env name="MESSAGING_API_URL" value="http://127.0.0.1:9" force="true"/>
+        <env name="MESSAGING_OPERATOR_API_KEY" value="synthetic-operator-key" force="true"/>
+        <env name="MESSAGING_ADMIN_API_KEY" value="synthetic-admin-key" force="true"/>
     </php>
 </phpunit>

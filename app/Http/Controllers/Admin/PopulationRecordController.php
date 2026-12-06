@@ -353,6 +353,11 @@ class PopulationRecordController extends Controller
         });
 
         $validated = $validator->validate();
+        $validated += array_fill_keys([
+            'nama_kepala_keluarga', 'alamat', 'rt', 'rw', 'kode_pos', 'desa',
+            'kecamatan', 'kabupaten', 'provinsi', 'no_urut_kk', 'pendidikan',
+            'no_paspor', 'no_kitas_kitap', 'nama_ayah', 'nama_ibu', 'golongan_darah',
+        ], null);
         $validated['full_name'] = $validated['nama_lengkap'];
         $validated['birth_place'] = $validated['tempat_lahir'];
         $validated['birth_date'] = $validated['tanggal_lahir'];

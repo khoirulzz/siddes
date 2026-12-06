@@ -29,7 +29,7 @@ class Announcement extends Model
 
     public function scopeActive(Builder $query): void
     {
-        $today = Carbon::today();
+        $today = Carbon::now('Asia/Jakarta')->toDateString();
         $query
             ->where('is_active', true)
             ->where(function (Builder $inner) use ($today) {
